@@ -79,3 +79,46 @@ def test_load_yaml_rejects_malformed_yaml(tmp_path: Path):
 def test_empty_yaml_is_an_empty_mapping(tmp_path: Path):
     (tmp_path / "empty.yaml").write_text("")
     assert load_yaml("empty", base=tmp_path) == {}
+
+
+def test_the_suite_still_fails_on_every_warning():
+    """The tempting fix for a configure-time deprecation is to stop erroring on it.
+
+    pytest 9.2.0 turned pytest-asyncio's "asyncio_default_fixture_loop_scope is unset"
+    into an INTERNALERROR at collection, because `filterwarnings = ["error"]` promotes
+    a configure-time warning the way it promotes any other. Two repairs were available:
+    answer the deprecation, or add `ignore::pytest.PytestDeprecationWarning` and move
+    on. The second one works, takes one line, and **deletes the mechanism that caught
+    the 3.13 `ResourceWarning`** -- three unclosed `Store` connections that only
+    surface because an unraisable warning is an error, on the interpreter the Pi
+    actually runs.
+
+    So this asserts the list is exactly `["error"]` with no escape hatches, rather than
+    asserting the asyncio option is present: if *that* were removed the suite could not
+    collect at all, which is its own unmistakable signal and needs no test. What needs a
+    test is the quiet repair that leaves 1082 tests green while removing their teeth --
+    the same reason `make gate` sends real SIGKILLs and the Critic's no-apply rule is
+    checked by hashing `config/*.yaml` rather than by looking for a flag.
+    """
+    import tomllib  # stdlib from 3.11, which is this project's floor
+
+    pyproject = find_repo_root() / "pyproject.toml"
+    config = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    options = config["tool"]["pytest"]["ini_options"]
+
+    assert options["filterwarnings"] == ["error"], (
+        "a warning this suite does not fail on is one nobody reads. The 3.13 "
+        "ResourceWarning that found three unclosed Store connections was only "
+        f"visible because of this line: {options['filterwarnings']}"
+    )
+    # Explicit, so a future pytest-asyncio default cannot change behaviour under us
+    # and cannot break collection again. Any of the valid scopes is a deliberate
+    # answer; unset is not.
+    assert options["asyncio_default_fixture_loop_scope"] in {
+        "function",
+        "class",
+        "module",
+        "package",
+        "session",
+        "fixture-scope",
+    }

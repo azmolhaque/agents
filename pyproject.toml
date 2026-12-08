@@ -103,6 +103,22 @@ disable_error_code = ["untyped-decorator"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# pytest-asyncio warns at *configure* time when this is unset, and `filterwarnings =
+# ["error"]` below promotes that into an INTERNALERROR before a single test is
+# collected -- exit code 3, no test report, both matrix entries red. It arrived
+# without a commit: the dependency ranges are open, CI resolved pytest 9.2.0 where
+# the local venv had 9.1.1, and 9.2.0 raises a configure-time warning that 9.1.1
+# swallowed. **Green locally was a claim about the laptop** -- the third time, after
+# the health test that polled the real SoC and the 3.13 `ResourceWarning`, and the
+# first where the difference was a transitive version rather than an interpreter.
+#
+# `function` rather than `fixture-scope`, which is what the warning offers to
+# preserve today's behaviour, because **the setting governs nothing that exists**:
+# the suite has no async fixtures at all (both module-scoped fixtures are plain sync
+# functions), so every value is behaviourally identical right now. Given a free
+# choice, take the one pytest-asyncio is moving to, so this is answered once rather
+# than pinned to a deprecated spelling and revisited when the default lands.
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: spawns subprocesses or touches the filesystem beyond tmp_path",
     "slow: takes more than a couple of seconds",

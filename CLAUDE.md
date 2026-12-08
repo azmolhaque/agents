@@ -3426,6 +3426,60 @@ loop spends it before the nightly re-check gets a slot. Count the refusal reason
 before touching either number; the budget is a politeness line tied to the
 passive-only promise and raising it is a human's call.
 
+**CI went red with no commit behind it, and the tempting one-line repair would have
+deleted the mechanism that found the unclosed connections.** Both matrix entries on
+5e48d9f failed identically at `exit code 3` -- an `INTERNALERROR` during
+`pytest_configure`, before a single test was collected, so there was no test report to
+read and nothing in the diff to blame:
+
+```
+pytest.PytestDeprecationWarning: The configuration option
+"asyncio_default_fixture_loop_scope" is unset.
+```
+
+The dependency ranges are open (`pytest>=8.2`), **CI resolved pytest 9.2.0 where the
+local venv had 9.1.1**, and 9.2.0 raises a configure-time warning that 9.1.1 swallowed.
+`filterwarnings = ["error"]` then promotes it like any other. Nothing was wrong with
+the code; a release landed between two runs. **Green locally is a claim about the
+laptop** for the third time, after the health test that polled the real SoC and the
+3.13 `ResourceWarning` -- and the first where the difference was a *transitive version*
+rather than an interpreter, which no amount of testing on the right Python would catch.
+
+Reproduced before being described, because this file already records asserting a
+limitation that one command disproved: `pip install pytest==9.2.0` and the local suite
+failed with the identical traceback. **Identical on both entries is the tell** that it
+is the environment and not the diff, the same shape as `832 of 833` and the trigger
+confidences -- a number or a failure that does not vary cannot be about the thing that
+varies.
+
+The fix is `asyncio_default_fixture_loop_scope = "function"`, and the choice of value
+is the interesting part. The warning offers `fixture-scope` to preserve today's
+behaviour; **the setting governs nothing that exists** -- the suite has no async
+fixtures at all, and both module-scoped fixtures are plain sync functions -- so every
+value is behaviourally identical right now. Given a free choice, take the one
+pytest-asyncio is moving to, answered once rather than pinned to a deprecated spelling
+and revisited when the default lands. `pytest` is deliberately **not** pinned: an open
+range that catches a deprecation on the day it ships is what the 3.13 matrix entry is
+for, and pinning would trade a loud failure now for a silent one later.
+
+`test_the_suite_still_fails_on_every_warning` guards the *other* repair.
+`ignore::pytest.PytestDeprecationWarning` is one line, works, and removes the teeth
+from 1083 tests -- the 3.13 `ResourceWarning` that found three unclosed `Store`
+connections is only visible because an unraisable warning is an error. So it asserts
+`filterwarnings == ["error"]` exactly, with no escape hatches, and fails against that
+patch with `Left contains one more item`. It deliberately does **not** assert the
+asyncio option is present: if that were removed the suite could not collect, which is
+its own unmistakable signal. What needs a test is the quiet repair that leaves every
+test green while making none of them able to fail -- the same reason `make gate` sends
+real SIGKILLs and the Critic's no-apply rule is checked by hashing `config/*.yaml`.
+
+Verified against CI's exact install rather than a local one, which is how the first
+`mypy` reading was wrong twice over: a dev box with `selectolax` present turns a
+skipped import into a real attribute check, and one with `numpy` in site-packages
+fails on a stub that needs 3.12 syntax. CI installs `.[dev]` and nothing else, and in
+a venv built that way: 1083 passed on 3.11 and 3.13, ruff clean, mypy clean over 49
+files. **The venv is part of the claim.**
+
 **Known hardware gaps:** root is on microSD (no NVMe present), and sustained
 inference reaches ~80 C with the fan at ~6000 RPM. Two unclean shutdowns have already
 put 13k NUL bytes in the JSONL log; `PRAGMA integrity_check` on the database still
