@@ -35,6 +35,7 @@ __all__ = [
     "Lead",
     "LegalityClass",
     "Offer",
+    "PageTriggerCode",
     "Persona",
     "QueryPlan",
     "RawDocument",
@@ -90,6 +91,36 @@ TriggerCode = Literal[
     "T6_INCIDENT",
     "T7_SURFACE_SPRAWL",
     "T8_HYGIENE_GAP",
+    "T9_MARKETPLACE",
+    "T10_VENDOR_PRESSURE",
+    "T11_STACK_RISK",
+    "T12_LOCAL",
+]
+
+# The subset a model reading one page may claim. Three codes are not page facts and a
+# model asserting one would assert a lookup nobody made:
+#
+#   T0_INBOUND         mail we received at contact@cindrasec.com
+#   T7_SURFACE_SPRAWL  derived by the Enricher from certificate-transparency logs
+#   T8_HYGIENE_GAP     derived by the Enricher from a live DNS query
+#
+# The last two are `DERIVED_TRIGGERS`: they carry no date on a card precisely because
+# `observed_at` is when *we* looked, not when the company acted. A page sighting of one
+# would arrive dated, which is the defect that note exists to prevent.
+#
+# Narrowed in the grammar rather than forbidden in the prompt, because **a rule in the
+# prompt is a preference and a rule in the code is a rule** -- the seventh time that
+# conclusion is reached here, after `means`, the offer slugs, the free-offer flag, the
+# recency guard, the Bengali field and the invented-offer guard. The Resolver filters
+# incoming codes against the full `TriggerCode` and never re-validates a stored
+# extraction, so narrowing this costs no already-written row.
+PageTriggerCode = Literal[
+    "T1_AI_SHIP",
+    "T2_FUNDING",
+    "T3_HIRING_SEC",
+    "T4_HIRING_AI_ONLY",
+    "T5_COMPLIANCE",
+    "T6_INCIDENT",
     "T9_MARKETPLACE",
     "T10_VENDOR_PRESSURE",
     "T11_STACK_RISK",
@@ -376,7 +407,7 @@ class CompanyExtraction(_Model):
     ai_surface: list[Annotated[str, Field(max_length=24)]] = Field(
         default_factory=list, max_length=4
     )
-    trigger_codes: list[TriggerCode] = Field(default_factory=list, max_length=4)
+    trigger_codes: list[PageTriggerCode] = Field(default_factory=list, max_length=4)
     # Verbatim spans supporting the claims above. The Extractor pairs these with
     # the fetched URL + content hash to build real Evidence objects.
     evidence_snippets: list[Annotated[str, Field(max_length=120)]] = Field(

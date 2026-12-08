@@ -74,6 +74,11 @@ from cindraleads.textextract import extract_text
 
 DEFAULT_FIELDS = ("description", "industry")
 
+# Three variants at up to ~140 s each on a warm Pi, and the slowest is the one worth
+# waiting for. Deliberately not derived from `MAX_STAGE_SECONDS`: that bounds what a
+# worker may spend holding a job, and nothing here holds a job.
+PROBE_TIMEOUT_SECONDS = 600.0
+
 
 def _control_schema() -> dict[str, Any]:
     schema = strip_schema_annotations(CompanyExtraction.model_json_schema())
@@ -229,11 +234,19 @@ async def _probe(
         print(f"            raw: {result.text.strip()[:600]}")
 
 
-async def _main(urls: list[str], *, fields: tuple[str, ...], show_text: bool) -> int:
+async def _main(
+    urls: list[str], *, fields: tuple[str, ...], show_text: bool, timeout: float
+) -> int:
     cfg = settings()
     template = load_prompt("extract_company", base=cfg.resolve(cfg.prompt_dir))
     model = ModelRegistry.from_config(cfg).tag("workhorse")
-    backend = OllamaBackend()
+    # Production's ceiling is 180 s and it is right there: a stage that slow is one the
+    # worker should give up on. A probe is not a stage. The `required` variant is the
+    # largest grammar of the three and therefore the slowest, and it is the one that
+    # answers whether the model *can* fill a field when it has no way out -- so on a
+    # warm Pi it is the first to die and the last one you can afford to lose. Measured
+    # 2026-12-08: control 97.8 s, minimal 139.5 s, required `ReadTimeout`.
+    backend = OllamaBackend(timeout=timeout)
     print(f"model: {model}")
     print(f"probing: {', '.join(fields)}")
     for url in urls:
@@ -268,8 +281,24 @@ def main() -> int:
         action="store_true",
         help="print the page text handed to the model, not just its length",
     )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=PROBE_TIMEOUT_SECONDS,
+        help=(
+            "seconds to wait for one generation "
+            f"(default {PROBE_TIMEOUT_SECONDS:.0f}; production's ceiling is 180)"
+        ),
+    )
     args = parser.parse_args()
-    return asyncio.run(_main(args.urls, fields=args.fields, show_text=args.show_text))
+    return asyncio.run(
+        _main(
+            args.urls,
+            fields=args.fields,
+            show_text=args.show_text,
+            timeout=args.timeout,
+        )
+    )
 
 
 if __name__ == "__main__":

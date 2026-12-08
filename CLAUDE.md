@@ -3480,6 +3480,87 @@ fails on a stub that needs 3.12 syntax. CI installs `.[dev]` and nothing else, a
 a venv built that way: 1083 passed on 3.11 and 3.13, ruff clean, mypy clean over 49
 files. **The venv is part of the claim.**
 
+**One call answered it, because the same object held the controlled comparison.** Probed
+2026-12-08 against tavus.io with the AI claim plainly in the 1498 chars fed to the model
+("Build real-time, lifelike AI agents that can see, hear, respond", the model names,
+Griffin passing a video Turing test):
+
+```
+control    trigger_codes=OMITTED   ai_surface=['public_chatbot', 'agent_with_tools']
+required   BACKEND ERROR ReadTimeout
+minimal    trigger_codes=['T10_VENDOR_PRESSURE', 'T10_VENDOR_PRESSURE']
+```
+
+**`ai_surface` and `trigger_codes` are both optional arrays of identifiers in one
+schema, filled by one call off one page — and rule 8 defines `ai_surface`'s four values
+while nothing defined the thirteen codes.** The defined one came back right. The
+undefined one was not emitted at all. That is the whole argument, with the page, the
+prompt, the grammar and the decode held constant.
+
+And forced, it is worse than silent: `T10_VENDOR_PRESSURE` is *"a customer has asked
+them for a pentest report"*, the highest-intent trigger in the taxonomy, claimed twice
+about a page that says nothing of the kind. **It was never declining because nothing
+applied.** The exemption's premise — that an enum carries its own semantics through the
+schema — is disproved directly rather than by inference from a corpus count.
+
+Rule 12 defines all ten page-observable codes. `PageTriggerCode` is the other half and
+it is the mechanical one: `T0_INBOUND`, `T7_SURFACE_SPRAWL` and `T8_HYGIENE_GAP` are
+**absent from the grammar**, so the model has no legal output that claims one. They come
+from mail we received and from DNS and certificate lookups; the last two are
+`DERIVED_TRIGGERS` and print undated on a card precisely because `observed_at` is when
+*we* looked, so a page sighting of one would arrive dated — the defect that rule exists
+to prevent, arriving through the enum. **A rule in the prompt is a preference; a rule in
+the code is a rule**, for the seventh time, after `means`, the offer slugs, the
+free-offer flag, the recency guard, the Bengali field and the invented-offer guard.
+The Resolver filters stored codes against the full `TriggerCode` and never re-validates
+an extraction, so narrowing costs no already-written row — checked, not assumed.
+
+**The duplicate needed no fix and that is why it was checked.** `_write_triggers`
+already iterates `dict.fromkeys(codes)`, so `T10, T10` collapses to one row. Reading it
+cost one command; "fixing" it would have been a commit against a defect that does not
+exist.
+
+**The prompt's own header told the next person to re-run fixtures that have never
+existed.** *"Changing this file invalidates the golden fixtures. Re-run them (Phase 3)
+before committing"* — `tests/golden/` is the directory CLAUDE.md's file map was corrected
+for claiming, and the same instruction was sitting in the file it governs. Third
+location. `test_every_path_in_the_file_map_exists` reads this document and nothing read
+that header.
+
+**`required` is the variant worth waiting for and it is the first to die.** It is the
+largest grammar of the three, so on a warm Pi: control 97.8 s, minimal 139.5 s, required
+`ReadTimeout` at the backend's 180 s. That ceiling is right for production — a stage
+that slow is one the worker should give up on — and wrong for a deliberate experiment,
+so the probe takes `--timeout` at 600 s and production's 180 does not move. Losing the
+forced variant is losing the answer to "can it fill the field when it has no way out".
+
+**Second finding from the same raw object, recorded and not fixed: `description` and
+`industry` were both OMITTED.** Not null — absent, on a company whose card is the
+strongest in the corpus and whose empty `description` this file has already noted twice
+after two fixes. Both *are* named in the prompt, so naming is not sufficient here; the
+discriminator is plausibly the page, since tavus.io's 1498 chars are mostly a navigation
+menu while the earlier rtrvr.ai probe filled both. One page is not a rate, and
+`--show-text` now exists to settle it on the next few.
+
+**And the backfill cannot reach the corpus, which is the half this commit does not
+fix.** `enqueue_stale_extractions` filters on `(co.description IS NULL OR co.industry
+IS NULL)` **and** an older `prompt_version`. That predicate was written for the
+description defect, and it is the wrong one here: a company that has both columns will
+never be re-extracted and so can never gain a T1_AI_SHIP. Not widened on a hunch —
+widening it to "no live page trigger" is ~2658 companies and weeks of decode, which is
+the 2389-job outage shape. Size it first:
+
+```sql
+SELECT SUM(description IS NOT NULL AND industry IS NOT NULL) AS both,
+       SUM(description IS NULL OR industry IS NULL)          AS reachable,
+       COUNT(*)                                              AS total
+FROM companies;
+```
+
+If `both` is small the existing predicate already covers the corpus and nothing more is
+needed. If it is most of it, the predicate needs a second arm and the bound stays at
+`DEFAULT_RESTALE_LIMIT`.
+
 **Known hardware gaps:** root is on microSD (no NVMe present), and sustained
 inference reaches ~80 C with the fan at ~6000 RPM. Two unclean shutdowns have already
 put 13k NUL bytes in the JSONL log; `PRAGMA integrity_check` on the database still

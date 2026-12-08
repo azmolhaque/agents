@@ -843,26 +843,23 @@ def test_every_extraction_field_is_asked_for_in_the_prompt():
     # lives: a bare `str | None` has nothing to go on, and rule 2 then tells the model
     # to null it.
     #
-    # **The exemption below was argued from a count the fallback had written, and it
-    # is wrong.** `trigger_codes` was held exempt because an enum "carries its own
-    # semantics through the schema", on the evidence that it populated at scale --
-    # 248 T1_AI_SHIP triggers at the time. Those came from the Harvester's `targets`
-    # standing in when the model named nothing, and 8e86e8b deleted that on
-    # 2026-09-21 11:43 for asserting claims about pages nothing had read. The last
-    # T1_AI_SHIP ever written is dated 11:16 the same morning: 666 all-time, **zero
-    # in the 78 days since**, while T3, T10 and T11 kept landing. The enum ships as
-    # thirteen bare identifiers with not one of them described, and
-    # `prompts/extract_company.md` names no code at all -- so the heaviest trigger in
-    # the taxonomy has very likely never once been named by the model.
+    # **`trigger_codes` was exempted from a count the fallback had written.** The
+    # argument was that an enum "carries its own semantics through the schema", on the
+    # evidence that it populated at scale -- 248 T1_AI_SHIP triggers at the time. Those
+    # came from the Harvester's `targets` standing in when the model named nothing, and
+    # 8e86e8b deleted that on 2026-09-21 11:43 for asserting claims about pages nothing
+    # had read. The last T1_AI_SHIP ever written is dated 11:16 the same morning: 666
+    # all-time, zero in the 78 days since, while T3, T10 and T11 kept landing. The
+    # evidence for the exemption was the defect.
     #
-    # Not fixed here, and deliberately not: naming the codes moves `prompt_version`
-    # and re-extracts the corpus at ~64 s a page, which is weeks on this box, and the
-    # first probe fed the model 1493 chars of a site's navigation menu rather than
-    # the article -- so it could not tell "will not name it" from "was never shown
-    # it". `scripts/probe_extraction.py --fields trigger_codes --show-text` is the
-    # read, and it settles which. `evidence_snippets` is exempt on its own evidence:
-    # a list whose name states what it holds, verified against page text, written by
-    # nothing but the model.
+    # Closed by `test_every_trigger_code_the_schema_accepts_is_defined_in_the_prompt`,
+    # which asks the enum's question the way this asks the free-text one. The two are
+    # separate because the failure modes differ: a bare `str | None` is nulled, and an
+    # optional array is *omitted* -- see that test for the probe that distinguishes them.
+    #
+    # `evidence_snippets` stays exempt on its own evidence: a list whose name states
+    # what it holds, verified against page text, written by nothing but the model and
+    # populating on every probe including the ones where everything else went empty.
     prompt = load_prompt("extract_company", base=REPO_ROOT / "prompts")
     free_text = [
         name
@@ -1424,3 +1421,80 @@ def test_the_probe_refuses_a_field_the_schema_does_not_have() -> None:
     assert "trigger_codes" in str(exc.value), "the message has to name the real field"
 
     assert module.probed_fields("") == module.DEFAULT_FIELDS
+
+
+def test_every_trigger_code_the_schema_accepts_is_defined_in_the_prompt() -> None:
+    """The enum was the one field in the schema the prompt never mentioned.
+
+    `test_every_optional_field_is_named_in_the_prompt` is scoped to free-text scalars
+    and held `trigger_codes` exempt on the argument that an enum carries its own
+    semantics. Measured instead of argued, 2026-12-08 on the Pi against tavus.io --
+    whose entire visible text is about shipping AI agents, and from which the same call
+    correctly filled `ai_surface` with `public_chatbot, agent_with_tools`:
+
+      control    trigger_codes=OMITTED
+      minimal    trigger_codes=['T10_VENDOR_PRESSURE', 'T10_VENDOR_PRESSURE']
+
+    So it was not declining because nothing applied. Forced to answer, it claimed "a
+    customer has asked them for a pentest report" -- the highest-intent trigger in the
+    taxonomy -- on a page that says nothing of the kind, and said it twice. Thirteen
+    bare identifiers carry no semantics at all.
+
+    The list is read out of `PageTriggerCode` rather than restated here, because a
+    hand-maintained copy is how the `format()`-kwarg check and `missing_trigger_weights`
+    each went wrong: a fourteenth code added to the taxonomy must fail *here*, where the
+    model is told what it means, and not silently become another identifier with no
+    definition.
+    """
+    from typing import get_args
+
+    from cindraleads.config import load_prompt
+    from cindraleads.models import PageTriggerCode
+
+    prompt = load_prompt("extract_company", base=REPO_ROOT / "prompts")
+    undefined = [code for code in get_args(PageTriggerCode) if f"`{code}`" not in prompt]
+
+    assert not undefined, (
+        f"accepted by the schema, never defined in the prompt: {undefined}. "
+        "T1_AI_SHIP spent 78 days in exactly that position and was never written once."
+    )
+
+
+def test_a_model_reading_a_page_cannot_claim_a_derived_trigger() -> None:
+    """Three codes are not page facts, and prose is the wrong place to say so.
+
+    `T7_SURFACE_SPRAWL` and `T8_HYGIENE_GAP` are `DERIVED_TRIGGERS` -- the Enricher
+    writes them from certificate-transparency logs and a live DNS query, and they print
+    undated on a card precisely because `observed_at` is when *we* looked. A page
+    sighting of one would arrive dated, which is the defect that rule exists to prevent.
+    `T0_INBOUND` is mail we received.
+
+    Narrowed in the grammar, so the model has no legal output that claims one -- **a rule
+    in the prompt is a preference; a rule in the code is a rule**, for the seventh time
+    here. The forced probe above is why that distinction is not theoretical: given no
+    way out, this model picks a code whose meaning it does not know.
+    """
+    from typing import get_args
+
+    import pydantic
+
+    from cindraleads.agents.scorer import DERIVED_TRIGGERS
+    from cindraleads.models import CompanyExtraction, PageTriggerCode, TriggerCode
+
+    page = set(get_args(PageTriggerCode))
+    assert DERIVED_TRIGGERS.isdisjoint(page), (
+        f"the Enricher derives these from a lookup, so a page cannot evidence them: "
+        f"{sorted(DERIVED_TRIGGERS & page)}"
+    )
+    assert "T0_INBOUND" not in page, "inbound mail is not something a page says"
+    # Everything else in the taxonomy stays available, or narrowing has quietly become
+    # a way to lose a trigger nobody meant to drop.
+    assert page == set(get_args(TriggerCode)) - DERIVED_TRIGGERS - {"T0_INBOUND"}
+
+    for code in sorted(DERIVED_TRIGGERS | {"T0_INBOUND"}):
+        with pytest.raises(pydantic.ValidationError):
+            CompanyExtraction(display_name="Acme", trigger_codes=[code])  # type: ignore[list-item]
+
+    # The Resolver filters stored codes against the *full* taxonomy and never
+    # re-validates an extraction, so narrowing the schema costs no already-written row.
+    assert "T8_HYGIENE_GAP" in set(get_args(TriggerCode))
