@@ -3561,6 +3561,86 @@ If `both` is small the existing predicate already covers the corpus and nothing 
 needed. If it is most of it, the predicate needs a second arm and the bound stays at
 `DEFAULT_RESTALE_LIMIT`.
 
+**Rule 12 worked on the first read, and the same run produced a false claim that
+would have re-priced the card.** Probed again on tavus.io, same page, same 1498 chars:
+
+```
+control   126.3s  trigger_codes=['T1_AI_SHIP', 'T9_MARKETPLACE']
+required  147.4s  trigger_codes=['T1_AI_SHIP', 'T9_MARKETPLACE']
+minimal   143.1s  trigger_codes=['T1_AI_SHIP', 'T9_MARKETPLACE']
+```
+
+`control` is the shipping schema, unforced, and it went from **OMITTED to T1_AI_SHIP**.
+`description` and `industry` filled in the same object. Thirteen bare identifiers were
+the whole defect, and 666 rows of a weight-30 trigger stopped being written for 78 days
+because nobody had told the model what any of them meant.
+
+**`T9_MARKETPLACE` is wrong, and it is wrong in the one way that costs money.** The
+page is an API platform, a pricing link and a Book Demo button; it contains no brief, no
+bounty and no RFP. Three variants of three agreed, so it is stable rather than a
+sampling fluke, and the likeliest cause is the identifier fighting its own definition:
+"MARKETPLACE" reads as *they have one*.
+
+What makes that unacceptable is `recommended_offer`, which short-circuits to `gig` on
+T9 **ahead of every other code** -- the reasoning being that a marketplace brief means
+the prospect has already written down that they want to buy. So a false T9 does not add
+28 points to a score, it **re-quotes the engagement**, and every money guard keys on the
+offer: `_free_claim_is_backed`, `offer_phrase`, the invented-offer markers. A homepage
+with a Pricing link would have changed the price in a prospect's inbox with nothing
+downstream able to object.
+
+**Removed from `PageTriggerCode` on measurement, not principle.** Its designed source is
+`serp_marketplace_pentest` in `icp.yaml` -- a SerpAPI query, **commented out**, with a
+note saying restoring it as written would only spend credits -- and `TRIGGER_DECAY_DAYS`
+gives it 14 days, the shortest in the table, because a posted brief goes stale. It has
+**zero live triggers and has never had one.** So the honest case has produced nothing in
+the life of the project and the false case produced itself on the first probe: the
+`inferred_band_from_open_roles` asymmetry exactly. It stays in `TriggerCode`, so
+restoring the marketplace template needs no migration -- and that is the fix if the
+signal is wanted, rather than widening what a homepage may claim.
+
+**Two of three codes excluded for one reason and one for another, which is why the
+test spells the set out.** A fifth exclusion has to be named in
+`test_a_model_reading_a_page_cannot_claim_a_derived_trigger` rather than silently
+shrinking the taxonomy a model may use.
+
+**And the reverse half of the prompt check is what stopped the obvious mistake.**
+Removing T9 from the schema while rule 12 still defined it would leave the prompt
+*teaching a code no legal output can hold* -- an instruction to produce something
+impossible, which is a new way to waste decode and confuse a model. The forward check
+(every accepted code is defined) could not see it. The reverse (nothing defined is
+refused) fails with `rule 12 defines codes the schema will not accept:
+['T9_MARKETPLACE']`, which is exactly what I would have shipped. **The quieter half of a
+two-way check is the one that catches the next change**, after the `format()`-kwarg
+check and `test_the_prompt_requires_the_price_the_dispatcher_checks_for`.
+
+**Second finding, same object: `description` came back severed.**
+
+> "Tavus builds real-time, human-like AI agents that can see, hear, respond, and
+> interact in lifelike ways, offering no-code tools for developers and personal AI '"
+
+160 characters exactly, cut mid-phrase, ending on a dangling quote mark. The field is
+no longer omitted -- it is now *populated and visibly broken*, and it is printed on the
+Discord card and handed to the outreach prompt as fact. Nothing false, and it reads as
+broken to the person deciding whether to send.
+
+`maxLength` becomes a grammar rule and **cuts rather than waiting**, which this file
+already records from a field bounded at 20. Rule 10 said "one line" and named no number,
+so the model wrote to the end of its sentence and the grammar took the knife. The prompt
+names the bound now, and `test_the_prompt_names_the_character_bound_the_schema_enforces`
+asserts it is the *same* number -- the `test_the_bengali_bound_is_the_one_the_budget_was_sized_for`
+shape, so raising `maxLength` without re-reading the prompt fails loudly instead of
+quietly reintroducing a severed line. **Not raised**: re-tuning those bounds against
+field accuracy is the Phase 3 item, and a short complete line beats a long cut one today.
+
+**The backfill can reach the corpus after all, and the query said so in one line:**
+`both 1881 | reachable 785 | total 2666`. So `enqueue_stale_extractions`' existing
+predicate covers 785 companies and **1881 are outside it** -- the opposite of what the
+`description`-shaped predicate needed, and the reason that number was asked for before
+a second arm was written. Those 1881 hold both columns and will never be re-extracted,
+so they cannot gain a T1_AI_SHIP. The predicate needs the second arm after all; it is
+not written here, and the bound stays at `DEFAULT_RESTALE_LIMIT` when it is.
+
 **Known hardware gaps:** root is on microSD (no NVMe present), and sustained
 inference reaches ~80 C with the fan at ~6000 RPM. Two unclean shutdowns have already
 put 13k NUL bytes in the JSONL log; `PRAGMA integrity_check` on the database still

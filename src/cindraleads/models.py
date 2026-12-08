@@ -97,12 +97,40 @@ TriggerCode = Literal[
     "T12_LOCAL",
 ]
 
-# The subset a model reading one page may claim. Three codes are not page facts and a
-# model asserting one would assert a lookup nobody made:
+# The subset a model reading one page may claim. Four codes are excluded.
+#
+# Three are not page facts at all, and a model asserting one would assert a lookup
+# nobody made:
 #
 #   T0_INBOUND         mail we received at contact@cindrasec.com
 #   T7_SURFACE_SPRAWL  derived by the Enricher from certificate-transparency logs
 #   T8_HYGIENE_GAP     derived by the Enricher from a live DNS query
+#
+# `T9_MARKETPLACE` is the fourth and it is excluded on measured evidence rather than on
+# principle. Its designed source is a third-party listing -- `serp_marketplace_pentest`
+# in `icp.yaml`, a SerpAPI query, **commented out** with a note that restoring it as
+# written would only spend credits again -- and `TRIGGER_DECAY_DAYS` gives it 14 days,
+# the shortest in the table, because a posted brief goes stale. It has **zero live
+# triggers in the corpus and has never had one.**
+#
+# Then rule 12 shipped and all three probe variants claimed it off tavus.io, whose
+# visible text is an API platform, a pricing link and a Book Demo button and contains no
+# brief, bounty or RFP of any kind. Three of three is stable rather than a sampling
+# fluke, and the identifier is the likeliest reason: "MARKETPLACE" reads as *they have
+# one*, which fights the definition the prompt gives it.
+#
+# What makes that unacceptable rather than merely noisy is `recommended_offer`:
+# `T9_MARKETPLACE` short-circuits it to `gig` **ahead of every other code**, on the
+# reasoning that a marketplace brief means the prospect has already written down that
+# they want to buy. So a false T9 does not add 28 points, it **re-prices the
+# engagement** -- and every downstream guard keys on the offer, so the wrong price
+# reaches a prospect's inbox with nothing to catch it.
+#
+# The asymmetry decides it, the way it decided `inferred_band_from_open_roles`: the
+# honest case is a company publishing its own bounty scope, which has produced nothing
+# in the life of the project, and the false case produced itself on the first probe.
+# Restoring it means restoring a template that reads the marketplace, which is where
+# the signal was always supposed to come from -- not widening what a homepage may claim.
 #
 # The last two are `DERIVED_TRIGGERS`: they carry no date on a card precisely because
 # `observed_at` is when *we* looked, not when the company acted. A page sighting of one
@@ -121,7 +149,6 @@ PageTriggerCode = Literal[
     "T4_HIRING_AI_ONLY",
     "T5_COMPLIANCE",
     "T6_INCIDENT",
-    "T9_MARKETPLACE",
     "T10_VENDOR_PRESSURE",
     "T11_STACK_RISK",
     "T12_LOCAL",

@@ -1459,6 +1459,22 @@ def test_every_trigger_code_the_schema_accepts_is_defined_in_the_prompt() -> Non
         "T1_AI_SHIP spent 78 days in exactly that position and was never written once."
     )
 
+    # The reverse, and it is the quieter half -- the one that would be lost first.
+    # Defining a code the grammar rejects is an instruction to produce something
+    # impossible, and it is exactly what removing `T9_MARKETPLACE` from
+    # `PageTriggerCode` would have shipped if rule 12 had kept its line: the prompt
+    # would still be teaching the model to claim a code no legal output can hold.
+    from cindraleads.models import TriggerCode
+
+    page = set(get_args(PageTriggerCode))
+    taught_but_refused = [
+        code for code in get_args(TriggerCode) if code not in page and f"`{code}`" in prompt
+    ]
+    assert not taught_but_refused, (
+        f"rule 12 defines codes the schema will not accept: {taught_but_refused}. "
+        "Remove them from the rule or add them back to PageTriggerCode."
+    )
+
 
 def test_a_model_reading_a_page_cannot_claim_a_derived_trigger() -> None:
     """Three codes are not page facts, and prose is the wrong place to say so.
@@ -1487,9 +1503,14 @@ def test_a_model_reading_a_page_cannot_claim_a_derived_trigger() -> None:
         f"{sorted(DERIVED_TRIGGERS & page)}"
     )
     assert "T0_INBOUND" not in page, "inbound mail is not something a page says"
-    # Everything else in the taxonomy stays available, or narrowing has quietly become
-    # a way to lose a trigger nobody meant to drop.
-    assert page == set(get_args(TriggerCode)) - DERIVED_TRIGGERS - {"T0_INBOUND"}
+    # Everything else stays available except the one excluded on measured evidence --
+    # see `test_a_page_cannot_claim_the_trigger_that_re_prices_the_engagement`. Spelled
+    # as a set difference so that narrowing cannot quietly become a way to lose a
+    # trigger nobody meant to drop: a fifth exclusion has to be named here.
+    assert page == set(get_args(TriggerCode)) - DERIVED_TRIGGERS - {
+        "T0_INBOUND",
+        "T9_MARKETPLACE",
+    }
 
     for code in sorted(DERIVED_TRIGGERS | {"T0_INBOUND"}):
         with pytest.raises(pydantic.ValidationError):
@@ -1498,3 +1519,113 @@ def test_a_model_reading_a_page_cannot_claim_a_derived_trigger() -> None:
     # The Resolver filters stored codes against the *full* taxonomy and never
     # re-validates an extraction, so narrowing the schema costs no already-written row.
     assert "T8_HYGIENE_GAP" in set(get_args(TriggerCode))
+
+
+def test_a_page_cannot_claim_the_trigger_that_re_prices_the_engagement() -> None:
+    """`T9_MARKETPLACE` short-circuits `recommended_offer`, so a false one is a price.
+
+    Not excluded on principle like the derived triggers -- excluded on measurement.
+    Its designed source is `serp_marketplace_pentest` in `icp.yaml`, a SerpAPI query
+    that is **commented out**, and `TRIGGER_DECAY_DAYS` gives it 14 days because a
+    posted brief goes stale. It has never had a live trigger in this corpus.
+
+    Then rule 12 shipped and **all three probe variants claimed it off tavus.io**, whose
+    visible text is an API platform, a pricing link and a Book Demo button -- no brief,
+    no bounty, no RFP. Three of three is stable, not a sampling fluke.
+
+    What makes that a price rather than 28 points is below: the code short-circuits
+    `recommended_offer` to `gig` ahead of everything else, and every money guard keys
+    on the offer -- `_free_claim_is_backed`, `offer_phrase`, the invented-offer markers.
+    So a homepage with a Pricing link would have re-quoted the engagement.
+    """
+    from typing import get_args
+
+    import pydantic
+
+    from cindraleads.models import (
+        PAGE_READING_CONFIDENCE,
+        CompanyExtraction,
+        Evidence,
+        PageTriggerCode,
+        Trigger,
+        TriggerCode,
+        utcnow,
+    )
+    from cindraleads.scoring import ScoreInput, recommended_offer
+
+    assert "T9_MARKETPLACE" not in set(get_args(PageTriggerCode))
+    with pytest.raises(pydantic.ValidationError):
+        CompanyExtraction(
+            display_name="Acme",
+            trigger_codes=["T9_MARKETPLACE"],  # type: ignore[list-item]
+        )
+
+    # Still in the taxonomy, so restoring the marketplace template needs no migration.
+    assert "T9_MARKETPLACE" in set(get_args(TriggerCode))
+
+    # The reason the exclusion is not merely tidiness: it decides the offer, and so
+    # the price. Driven through the real function rather than asserted from the source.
+    def _offer(code: str) -> str:
+        now = utcnow()
+        trig = Trigger(
+            code=code,  # type: ignore[arg-type]
+            confidence=PAGE_READING_CONFIDENCE,
+            observed_at=now,
+            decays_at=now + timedelta(days=14),
+            evidence=[
+                Evidence(
+                    url="https://acme.io/",
+                    source_id="company_site",
+                    snippet="we are hiring",
+                    observed_at=now,
+                    content_sha256="a" * 64,
+                )
+            ],
+        )
+        return recommended_offer(
+            ScoreInput(canonical_domain="acme.io", triggers=[trig], ai_surface=["ai_api"])
+        )
+
+    assert _offer("T9_MARKETPLACE") == "gig"
+    assert _offer("T1_AI_SHIP") == "ai_llm_assessment", (
+        "T9 outranks every other code, which is why a false one is a re-priced card "
+        "rather than an inflated score"
+    )
+
+
+def test_the_prompt_names_the_character_bound_the_schema_enforces() -> None:
+    """A bound and the instruction that has to respect it are one decision.
+
+    `maxLength` becomes a grammar rule and **cuts mid-word rather than waiting** -- this
+    file already records a field bounded at 20 returning exactly 20 characters, severed
+    mid-phrase. Rule 10 said "one line" and named no number, so on 2026-12-08 the model
+    wrote to the end of its sentence and the grammar took the knife:
+
+        "...offering no-code tools for developers and personal AI '"
+
+    160 characters exactly, ending on a dangling quote, and `description` is printed on
+    the Discord card and handed to the outreach prompt as fact. Nothing was false; it
+    simply reads as broken to the person deciding whether to send.
+
+    So the prompt names the number, and this asserts it is the *same* number -- the
+    `test_the_bengali_bound_is_the_one_the_budget_was_sized_for` shape, which exists
+    because a bound in one file and a budget in another drift silently. Raising
+    `maxLength` without re-reading the prompt fails here rather than quietly
+    reintroducing a severed line.
+    """
+    from cindraleads.config import load_prompt
+    from cindraleads.llm import strip_schema_annotations
+    from cindraleads.models import CompanyExtraction
+
+    prompt = load_prompt("extract_company", base=REPO_ROOT / "prompts")
+    schema = strip_schema_annotations(CompanyExtraction.model_json_schema())
+    assert isinstance(schema, dict)
+
+    for field in ("description", "industry"):
+        prop = schema["properties"][field]
+        branches = prop.get("anyOf", [prop])
+        bound = next(b["maxLength"] for b in branches if b.get("type") == "string")
+        assert f"{bound} characters" in prompt, (
+            f"the schema cuts `{field}` at {bound} characters and the prompt does not "
+            f"say so, so the model writes past it and the grammar severs the line"
+        )
