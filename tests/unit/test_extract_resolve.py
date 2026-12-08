@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -838,12 +839,30 @@ def test_every_extraction_field_is_asked_for_in_the_prompt():
     from cindraleads.config import load_prompt
     from cindraleads.models import CompanyExtraction
 
-    # Scoped to optional free-text scalars, which is where the failure actually lives.
-    # `trigger_codes` carries a self-documenting enum through the schema and
-    # `evidence_snippets` is a list whose name states what it holds; both populate at
-    # scale (248 T1_AI_SHIP triggers, snippets verified against page text) despite the
-    # prompt never naming them. A bare `str | None` has nothing to go on, and rule 2
-    # then tells the model to null it.
+    # Scoped to optional free-text scalars, which is where this particular failure
+    # lives: a bare `str | None` has nothing to go on, and rule 2 then tells the model
+    # to null it.
+    #
+    # **The exemption below was argued from a count the fallback had written, and it
+    # is wrong.** `trigger_codes` was held exempt because an enum "carries its own
+    # semantics through the schema", on the evidence that it populated at scale --
+    # 248 T1_AI_SHIP triggers at the time. Those came from the Harvester's `targets`
+    # standing in when the model named nothing, and 8e86e8b deleted that on
+    # 2026-09-21 11:43 for asserting claims about pages nothing had read. The last
+    # T1_AI_SHIP ever written is dated 11:16 the same morning: 666 all-time, **zero
+    # in the 78 days since**, while T3, T10 and T11 kept landing. The enum ships as
+    # thirteen bare identifiers with not one of them described, and
+    # `prompts/extract_company.md` names no code at all -- so the heaviest trigger in
+    # the taxonomy has very likely never once been named by the model.
+    #
+    # Not fixed here, and deliberately not: naming the codes moves `prompt_version`
+    # and re-extracts the corpus at ~64 s a page, which is weeks on this box, and the
+    # first probe fed the model 1493 chars of a site's navigation menu rather than
+    # the article -- so it could not tell "will not name it" from "was never shown
+    # it". `scripts/probe_extraction.py --fields trigger_codes --show-text` is the
+    # read, and it settles which. `evidence_snippets` is exempt on its own evidence:
+    # a list whose name states what it holds, verified against page text, written by
+    # nothing but the model.
     prompt = load_prompt("extract_company", base=REPO_ROOT / "prompts")
     free_text = [
         name
@@ -1311,3 +1330,97 @@ async def test_a_trigger_the_model_did_name_still_lands(rig):
     codes = [r["code"] for r in rows(store, "SELECT code FROM triggers")]
     assert codes == ["T1_AI_SHIP"], codes
     assert "T10_VENDOR_PRESSURE" not in codes, "the target tagged along anyway"
+
+
+# ------------------------------------------------- the probe, as an instrument
+
+
+def _probe_module() -> Any:
+    """Load the script as a module, the way the other instrument tests do."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "probe_extraction",
+        REPO_ROOT / "scripts" / "probe_extraction.py",
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_probe_can_interrogate_the_field_that_needed_it_most() -> None:
+    """`trigger_codes` is the third field to go empty at scale and the probe could
+    not be pointed at it.
+
+    `PROBED_FIELDS` was the literal pair `("description", "industry")`, and
+    `_minimal_schema` reached straight into `control[name]["anyOf"]` -- which a list
+    property does not have. So the one instrument built to tell an omitted key from
+    an explicit null, on the question of why `T1_AI_SHIP` stopped being written,
+    raised `KeyError: 'anyOf'` before it reached the model. **An instrument that
+    crashes on the box is one you stop reaching for**, after `withheld_angles.py`
+    read a `lead_id` its SELECT did not have and `reprose_selection.py` read a
+    `jobs.state` that is called `status`; both were found by running them.
+
+    Driven against the real `CompanyExtraction` schema rather than a fixture, because
+    a hand-written property is exactly the shape that would have passed while the
+    shipping one failed.
+    """
+    module = _probe_module()
+    fields = module.probed_fields("trigger_codes")
+
+    required = module._required_schema(fields)
+    minimal = module._minimal_schema(fields)
+
+    # No legal way to say nothing: in `required`, and a list that must hold an item.
+    assert "trigger_codes" in required["required"]
+    assert required["properties"]["trigger_codes"]["minItems"] == 1
+    assert minimal["properties"]["trigger_codes"]["minItems"] == 1
+    assert set(minimal["required"]) == {"display_name", "trigger_codes"}
+    # The enum survives the rewrite -- a variant that dropped it would let the model
+    # invent a code and the probe would report a fill that the pipeline cannot store.
+    assert "T1_AI_SHIP" in required["properties"]["trigger_codes"]["items"]["enum"]
+
+    # The shipping schema is left exactly as the Extractor sends it, which is the
+    # control the whole comparison rests on.
+    assert module._control_schema()["required"] == ["display_name"]
+    assert "minItems" not in module._control_schema()["properties"]["trigger_codes"]
+
+
+def test_the_probe_separates_an_omitted_key_from_an_empty_list() -> None:
+    """Three different defects that every log in the pipeline flattens into one.
+
+    Pydantic turns an omitted key and an explicit `null` into the same `None`, and an
+    empty list reaches a column as "nothing here" -- so `T1_AI_SHIP` at 0 could have
+    been the grammar skipping the key, the model declining, or a filtered claim, and
+    nothing recorded which. The first real run showed `ai_surface` going straight to
+    `evidence_snippets` with no `trigger_codes` between them, which is the omitted
+    branch: the probe's own docstring calls that a schema bug no prompt wording fixes.
+    """
+    module = _probe_module()
+    fields = module.probed_fields("trigger_codes,description")
+
+    omitted = module._verdict('{"display_name": "Acme"}', fields)
+    assert "trigger_codes=OMITTED" in omitted
+    assert "description=OMITTED" in omitted
+
+    empty = module._verdict('{"trigger_codes": [], "description": null}', fields)
+    assert "trigger_codes=EMPTY" in empty, empty
+    assert "description=null" in empty, empty
+
+    filled = module._verdict('{"trigger_codes": ["T1_AI_SHIP"], "description": "x"}', fields)
+    assert "T1_AI_SHIP" in filled
+    assert "OMITTED" not in filled and "EMPTY" not in filled
+
+
+def test_the_probe_refuses_a_field_the_schema_does_not_have() -> None:
+    """A typo died several frames down with `KeyError`. It dies at the argument now."""
+    import argparse
+
+    module = _probe_module()
+    with pytest.raises(argparse.ArgumentTypeError) as exc:
+        module.probed_fields("trigger_code")  # the real name is plural
+    assert "trigger_code" in str(exc.value)
+    assert "trigger_codes" in str(exc.value), "the message has to name the real field"
+
+    assert module.probed_fields("") == module.DEFAULT_FIELDS

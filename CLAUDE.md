@@ -3335,6 +3335,97 @@ moment the suite ran, with `TypeError: missing 1 required keyword-only argument`
 -- no default, and every `ast`-visible call passes it -- rather than counting readers,
 because a hand-maintained count is how that same check went wrong before.
 
+**The heaviest trigger in the taxonomy has not been written for 78 days, and the test
+that allowed it argued from a count the deleted mechanism had produced.** Read
+2026-12-08, after two quiet months:
+
+```
+last T1_AI_SHIP written    2026-09-21T11:16:07Z
+8e86e8b committed          2026-09-21T11:43:34Z   "a template's targets became claims about the page"
+```
+
+**666 rows all-time, 0 live, 0 written since** -- while T10 was written yesterday, T11
+and T3 on 12-05, and the corpus roughly doubled in between (1083 stored angles then,
+1754 now). Twenty-seven minutes is not a coincidence: the fallback that put the
+Harvester's `targets` on a page the model declined to label was the thing producing
+`T1_AI_SHIP`, and `icp.yaml` names it on seven templates. **Deleting the fallback was
+right** -- it asserted claims about strangers that nothing had read -- and it removed
+the only producer of a weight-30 trigger, which took 78 days to surface because the
+666 existing rows kept scoring until the last 60-day window expired.
+
+That is the answer to the two-month dispatch silence. Last dispatch 2026-09-26, five
+days after the heaviest trigger stopped being written, against a Tier A counterfactual
+that already needed `trigger >= 81` on a corpus mean of 35. "No new lead has crossed a
+tier floor" was correct and the cause was two stages upstream of scoring.
+
+**The exemption is the sharpest instance of the pattern this file keeps recording.**
+`test_every_optional_field_is_named_in_the_prompt` held `trigger_codes` exempt because
+an enum "carries its own semantics through the schema", on the stated evidence that it
+*populates at scale -- 248 T1_AI_SHIP triggers*. Those 248 were fallback-written. **The
+evidence for the exemption was the defect**, and the exemption outlived its own
+evidence by 78 days, silently. Same tell as `single_source` at 96% and `832 of 833`: a
+corpus count read as a claim about the world when it was a claim about the mechanism.
+
+Three facts underneath it, each checked rather than argued: `required` is
+`['display_name']` and nothing else, so every optional property is legal to omit and
+the shortest legal completion is what a low-temperature sampler takes;
+`prompts/extract_company.md` names no trigger code and defines none, so thirteen bare
+identifiers arrive with nothing to go on; and the first probe showed the model going
+straight from `ai_surface` to `evidence_snippets` with **no `trigger_codes` between
+them** -- the *omitted* branch, which the probe's own docstring calls a schema bug no
+prompt wording fixes. `country: null` in the same object is what makes that reading
+safe: the model does emit an optional key when it engages with one.
+
+**Not fixed in that commit, and the reason is the confound.** The probe reported a full
+1493 of 1500 chars and returned `ai_surface: []` -- on a page whose URL is an AI-feature
+announcement. `extract_text` had spent the budget on the site's navigation and industry
+list, so that run cannot tell *will not name it* from *was never shown it*, and naming
+thirteen codes moves `prompt_version` and re-extracts 2658 companies at ~64 s a page:
+weeks of decode on a box that runs a few hours a day. **Measure before prescribing** --
+the same discipline that killed the CT-certificate veto, the `name_similarity` rule and
+re-enrichment as the reachability lever, and the same mistake `--reprose` was prescribed
+for twice.
+
+`scripts/probe_extraction.py` grew `--fields` and `--show-text` instead, because it
+could not be pointed at the field that needed it: `PROBED_FIELDS` was the literal pair
+`("description", "industry")` and `_minimal_schema` reached into
+`control[name]["anyOf"]`, which a list property does not have -- so the one instrument
+built to tell an omitted key from an explicit null raised `KeyError: 'anyOf'` before
+reaching the model. **An instrument that crashes on the box is one you stop reaching
+for**, after `withheld_angles.py` read a `lead_id` its SELECT lacked and
+`reprose_selection.py` read a `jobs.state` that is called `status`. `--show-text` is
+the other half: a character count cannot tell a full budget of the article from a full
+budget of the navigation menu, and that difference is the whole question.
+
+`_verdict` now reports `EMPTY` as well as `OMITTED` and `null`, because a list has a
+third way to say nothing and every log in the pipeline flattens all three into one.
+The `minItems: 1` variant **must never ship**: a grammar that forces a trigger is
+8e86e8b rebuilt one layer down, and the evidence gate cannot catch it -- `trigger_codes
+= claimed if evidence_ids else []` asks whether *a* snippet verified, never whether a
+snippet supports *this* trigger. It belongs in a probe, where the only question is
+whether the model can produce the field when it has no way out.
+
+**The same morning's other three readings, for the record, and two of them are the
+mechanism working.** `cindra maintain` reported zeros across the board and every one is
+honest: all 666 T1 rows read `active = 0`, so `expire_decayed_triggers` had already
+done its work, and `retire_unevidenced_leads` selects `tier != 'REJECT'` with no live
+trigger and found none -- every lead that outlived its evidence is already retired. So
+the 260-angle gap between 1754 stored angles and the 1494 `--reprose` can reach is the
+already-retired population, correctly out of scope rather than unreachable work.
+
+`dead_letter` is closed history again: 25 of the 49 new rows are two episodes (13 on
+10-22, 12 on 10-27, both schema failures), the rest scattered network faults, and
+**exactly one since 2026-11-03.** Not a rate, and not the Phase 3 gate.
+
+**What is a live defect is the evidence resampler: 38 of 40 inconclusive, and only 3
+fetches attempted.** It can retire a trigger only on a *known* dead URL, so at 5%
+answers `retire_unevidenced_triggers` is structurally inert -- the third mechanism here
+measured as near-constant. The documented cause is the shared per-domain budget:
+`FETCH_BUDGET_PER_DOMAIN_24H` is the length of the contact path list, and the contact
+loop spends it before the nightly re-check gets a slot. Count the refusal reasons
+before touching either number; the budget is a politeness line tied to the
+passive-only promise and raising it is a human's call.
+
 **Known hardware gaps:** root is on microSD (no NVMe present), and sustained
 inference reaches ~80 C with the fan at ~6000 RPM. Two unclean shutdowns have already
 put 13k NUL bytes in the JSONL log; `PRAGMA integrity_check` on the database still
